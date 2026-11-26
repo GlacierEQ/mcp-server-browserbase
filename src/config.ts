@@ -1,22 +1,19 @@
-import type { Cookie } from "playwright-core";
 import type { Config } from "../config.d.ts";
-import { z } from "zod";
-import { AvailableModelSchema } from "@browserbasehq/stagehand";
 
 export type ToolCapability = "core" | string;
 
 // Define Command Line Options Structure
 export type CLIOptions = {
   proxies?: boolean;
+  verified?: boolean;
   advancedStealth?: boolean;
   contextId?: string;
   persist?: boolean;
   port?: number;
   host?: string;
-  cookies?: Cookie[];
   browserWidth?: number;
   browserHeight?: number;
-  modelName?: z.infer<typeof AvailableModelSchema>;
+  modelName?: string;
   modelApiKey?: string;
   keepAlive?: boolean;
   experimental?: boolean;
@@ -35,15 +32,16 @@ const defaultConfig: Config = {
     browserWidth: 1024,
     browserHeight: 768,
   },
-  cookies: undefined,
-  modelName: "gemini-2.0-flash", // Default Model
+  modelName: "google/gemini-2.5-flash-lite", // Default Model — matches hosted MCP
 };
 
 // Resolve final configuration by merging defaults, file config, and CLI options
 export async function resolveConfig(cliOptions: CLIOptions): Promise<Config> {
   const cliConfig = await configFromCLIOptions(cliOptions);
   // Order: Defaults < File Config < CLI Overrides
-  const mergedConfig = mergeConfig(defaultConfig, cliConfig);
+  const mergedConfig = normalizeVerifiedConfig(
+    mergeConfig(defaultConfig, cliConfig),
+  );
 
   // --- Add Browserbase Env Vars ---
   if (!mergedConfig.modelApiKey) {
@@ -97,12 +95,21 @@ export async function configFromCLIOptions(
       browserWidth: cliOptions.browserWidth,
       browserHeight: cliOptions.browserHeight,
     },
-    advancedStealth: cliOptions.advancedStealth,
-    cookies: cliOptions.cookies,
+    verified: cliOptions.verified ?? cliOptions.advancedStealth,
     modelName: cliOptions.modelName,
     modelApiKey: cliOptions.modelApiKey,
     keepAlive: cliOptions.keepAlive,
     experimental: cliOptions.experimental,
+  };
+}
+
+export function normalizeVerifiedConfig(config: Config): Config {
+  const verified = config.verified ?? config.advancedStealth;
+  if (verified === undefined) return config;
+
+  return {
+    ...config,
+    verified,
   };
 }
 

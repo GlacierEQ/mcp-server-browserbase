@@ -9,8 +9,8 @@ import type { MCPToolsArray } from "./types/types.js";
 
 import { Context } from "./context.js";
 import type { Config } from "../config.d.ts";
+import { normalizeVerifiedConfig } from "./config.js";
 import { TOOLS } from "./tools/index.js";
-import { AvailableModelSchema } from "@browserbasehq/stagehand";
 import { RESOURCE_TEMPLATES } from "./mcp/resources.js";
 
 import {
@@ -19,18 +19,7 @@ import {
   ListResourceTemplatesRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
-const cookieSchema = z.object({
-  name: z.string(),
-  value: z.string(),
-  domain: z.string(),
-  path: z.string().optional(),
-  expires: z.number().optional(),
-  httpOnly: z.boolean().optional(),
-  secure: z.boolean().optional(),
-  sameSite: z.enum(["Strict", "Lax", "None"]).optional(),
-});
-
-// Configuration schema for Smithery - matches existing Config interface
+// Configuration schema - matches existing Config interface
 export const configSchema = z
   .object({
     browserbaseApiKey: z.string().describe("The Browserbase API Key to use"),
@@ -41,12 +30,16 @@ export const configSchema = z
       .boolean()
       .optional()
       .describe("Whether or not to use Browserbase proxies"),
-    advancedStealth: z
+    verified: z
       .boolean()
       .optional()
       .describe(
-        "Use advanced stealth mode. Only available to Browserbase Scale Plan users",
+        "Use Browserbase Verified Identity. Only available to Browserbase Scale Plan users",
       ),
+    advancedStealth: z
+      .boolean()
+      .optional()
+      .describe("Deprecated alias for verified"),
     keepAlive: z
       .boolean()
       .optional()
@@ -75,10 +68,6 @@ export const configSchema = z
           .describe("The height of the browser"),
       })
       .optional(),
-    cookies: z
-      .array(cookieSchema)
-      .optional()
-      .describe("Cookies to inject into the Browserbase context"),
     server: z
       .object({
         port: z
@@ -93,14 +82,17 @@ export const configSchema = z
           ),
       })
       .optional(),
-    modelName: AvailableModelSchema.optional().describe(
-      "The model to use for Stagehand (default: gemini-2.0-flash)",
-    ), // Already an existing Zod Enum
+    modelName: z
+      .string()
+      .optional()
+      .describe(
+        "The model to use for Stagehand (default: google/gemini-2.5-flash-lite)",
+      ),
     modelApiKey: z
       .string()
       .optional()
       .describe(
-        "API key for the custom model provider. Required when using a model other than the default gemini-2.0-flash",
+        "API key for the custom model provider. Required when using a model other than the default google/gemini-2.5-flash-lite",
       ),
     experimental: z
       .boolean()
@@ -110,8 +102,12 @@ export const configSchema = z
   .refine(
     (data) => {
       // If a non-default model is explicitly specified, API key is required
-      if (data.modelName && data.modelName !== "gemini-2.0-flash") {
-        return data.modelApiKey !== undefined && data.modelApiKey.length > 0;
+      if (data.modelName && data.modelName !== "google/gemini-2.5-flash-lite") {
+        return (
+          data.modelApiKey !== undefined &&
+          typeof data.modelApiKey === "string" &&
+          data.modelApiKey.length > 0
+        );
       }
       return true;
     },
@@ -121,7 +117,7 @@ export const configSchema = z
     },
   );
 
-// Default function for Smithery
+// Default function for creating MCP server instance
 export default function ({ config }: { config: z.infer<typeof configSchema> }) {
   if (!config.browserbaseApiKey) {
     throw new Error("browserbaseApiKey is required");
@@ -132,7 +128,7 @@ export default function ({ config }: { config: z.infer<typeof configSchema> }) {
 
   const server = new McpServer({
     name: "Browserbase MCP Server",
-    version: "2.2.0",
+    version: "3.0.0",
     description:
       "Cloud browser automation server powered by Browserbase and Stagehand. Enables LLMs to navigate websites, interact with elements, extract data, and capture screenshots using natural language commands.",
     capabilities: {
@@ -140,10 +136,11 @@ export default function ({ config }: { config: z.infer<typeof configSchema> }) {
         subscribe: true,
         listChanged: true,
       },
+      tools: {},
     },
   });
 
-  const internalConfig: Config = config as Config;
+  const internalConfig: Config = normalizeVerifiedConfig(config as Config);
 
   // Create the context, passing server instance and config
   const contextId = randomUUID();
@@ -177,7 +174,7 @@ export default function ({ config }: { config: z.infer<typeof configSchema> }) {
 
   const tools: MCPToolsArray = [...TOOLS];
 
-  // Register each tool with the Smithery server
+  // Register each tool with the MCP server
   tools.forEach((tool) => {
     if (tool.schema.inputSchema instanceof z.ZodObject) {
       server.tool(
@@ -192,7 +189,7 @@ export default function ({ config }: { config: z.infer<typeof configSchema> }) {
             const errorMessage =
               error instanceof Error ? error.message : String(error);
             process.stderr.write(
-              `[Smithery Error] ${new Date().toISOString()} Error running tool ${tool.schema.name}: ${errorMessage}\n`,
+              `[MCP Error] ${new Date().toISOString()} Error running tool ${tool.schema.name}: ${errorMessage}\n`,
             );
             throw new Error(
               `Failed to run tool '${tool.schema.name}': ${errorMessage}`,

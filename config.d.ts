@@ -1,4 +1,3 @@
-import type { Cookie } from "playwright-core";
 import type { AvailableModelSchema } from "@browserbasehq/stagehand";
 
 export type Config = {
@@ -18,7 +17,13 @@ export type Config = {
    */
   proxies?: boolean;
   /**
-   * Use advanced stealth mode. Only available to Browserbase Scale Plan users.
+   * Use Browserbase Verified Identity. Only available to Browserbase Scale Plan users.
+   *
+   * @default false
+   */
+  verified?: boolean;
+  /**
+   * Deprecated alias for verified.
    *
    * @default false
    */
@@ -59,11 +64,6 @@ export type Config = {
      */
     browserHeight?: number;
   };
-  /**
-   * Cookies to inject into the Browserbase context
-   * Format: Array of cookie objects with name, value, domain, and optional path, expires, httpOnly, secure, sameSite
-   */
-  cookies?: Cookie[];
   /**
    * Server configuration for MCP transport layer
    *
